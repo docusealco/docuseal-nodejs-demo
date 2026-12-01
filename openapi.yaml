@@ -1,0 +1,1530 @@
+openapi: 3.1.0
+info:
+  title: E-signature demo API
+  version: 1.0.0
+  summary: JSON API behind the React SPA of the DocuSeal e-signature demos.
+  description: |
+    Every JSON API demo (Express, Go, Java, C#) implements this contract and serves the same React SPA.
+
+    Conventions:
+
+    - JSON property names are camelCase. Times are ISO 8601 in UTC; `startsOn` is a calendar date (`YYYY-MM-DD`).
+    - Authentication is a server-side session in an `HttpOnly`, `SameSite=Lax` cookie. Operations marked with
+      the `session` security scheme answer `401` without it.
+    - A cross-site request with an unsafe method (judged by `Sec-Fetch-Site`, or by `Origin` against `Host`
+      when that header is absent) is `403`. Requests without either header, such as the DocuSeal webhook, pass.
+    - Errors always have the `Error` shape. `422` carries a message for the user and, for form input, the
+      messages per field. A record that does not exist or belongs to another account is `404`.
+    - A failed call to DocuSeal is `502` with a message for the user.
+    - The SPA sends only what this contract describes. For anything else (a body that cannot be parsed, a
+      value of the wrong type, an unknown enum value, a malformed id or query parameter) the server answers
+      the way its stack normally does: `400`, `404` or `422`. A body over the server's limit is `413`.
+    - Lists are paginated 10 per page with `page` (from 1) and report `hasNextPage`.
+    - Statuses are computed on the server.
+    - "Today" is the current date in UTC, for the past-date rule and for `registrationOpen`.
+    - Archiving a record that is already archived answers `200` with the record unchanged.
+    - A server that detects a concurrent change to the same record may answer `409`.
+    - Uploads are PDF files (`application/pdf`), at most 10 per request and 50 MB each; anything else is `422`
+      ("Please upload PDF files only.") before DocuSeal is called.
+
+    Besides the API, every server must:
+
+    - Serve the built SPA: its static files, and `index.html` for any other `GET` outside `/api` that accepts
+      HTML, so that deep links such as `/sign/{slug}/done` (reached by a redirect from DocuSeal) load the app.
+    - Serve `/icon.svg` from the SPA build publicly at the origin root; it is passed to DocuSeal as the logo.
+    - Provide a way to create the three demo accounts (`northside@example.com`, `lakeshore@example.com`,
+      `summit@example.com`) with the password `password`, which the login page displays.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: /
+security:
+  - session: []
+tags:
+  - name: App
+    description: Health and the configuration the SPA loads first.
+  - name: Session
+    description: Sign in, sign up, sign out.
+  - name: Events
+    description: Events of the signed-in account and their attendees.
+  - name: Templates
+    description: >-
+      DocuSeal templates of the signed-in account. The list holds the reusable ones; the operations on one
+      template also accept the non-reusable template behind a draft document, which is how the builder saves
+      the name and roles of a draft.
+  - name: Documents
+    description: Documents sent for signing, by event registrations or one-off.
+  - name: Public
+    description: Pages an attendee or signer opens without an account.
+  - name: Webhooks
+    description: Status updates from DocuSeal.
+paths:
+  /api/health:
+    get:
+      operationId: getHealth
+      security: []
+      tags: [App]
+      summary: Health check
+      responses:
+        '200':
+          description: The server is up.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+  /api/config:
+    get:
+      operationId: getConfig
+      security: []
+      tags: [App]
+      summary: What the SPA needs before anyone signs in
+      responses:
+        '200':
+          description: App configuration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Config'
+  /api/session:
+    get:
+      operationId: getSession
+      security: []
+      tags: [Session]
+      summary: The signed-in account, or null when nobody is signed in
+      responses:
+        '200':
+          description: The current session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentSession'
+    post:
+      operationId: login
+      security: []
+      tags: [Session]
+      summary: Sign in with email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginInput'
+      responses:
+        '200':
+          $ref: '#/components/responses/Session'
+        '422':
+          description: 'The email or password is incorrect.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      operationId: logout
+      security: []
+      tags: [Session]
+      summary: Sign out
+      responses:
+        '204':
+          description: Signed out.
+  /api/session/demo:
+    post:
+      operationId: loginAsDemo
+      security: []
+      tags: [Session]
+      summary: Sign in as one of the demo accounts listed in the config
+      description: >-
+        Signs in the demo account with that email if it exists and still has the demo password. An account that
+        merely uses a demo email with another password is not a demo account: the answer is `422`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DemoLoginInput'
+      responses:
+        '200':
+          $ref: '#/components/responses/Session'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /api/accounts:
+    post:
+      operationId: signup
+      security: []
+      tags: [Session]
+      summary: Create an account and sign it in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignupInput'
+      responses:
+        '201':
+          $ref: '#/components/responses/Session'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /api/events:
+    get:
+      operationId: listEvents
+      tags: [Events]
+      summary: Active or archived events, ordered by date
+      parameters:
+        - $ref: '#/components/parameters/Archived'
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: A page of events.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      operationId: createEvent
+      tags: [Events]
+      summary: Create an event
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventInput'
+      responses:
+        '201':
+          $ref: '#/components/responses/Event'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /api/events/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      operationId: getEvent
+      tags: [Events]
+      summary: An event, active or archived
+      responses:
+        '200':
+          $ref: '#/components/responses/Event'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateEvent
+      tags: [Events]
+      summary: Update an active event
+      description: The date may stay in the past; it is checked only when it changes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventUpdate'
+      responses:
+        '200':
+          $ref: '#/components/responses/Event'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /api/events/{id}/archive:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: archiveEvent
+      tags: [Events]
+      summary: Archive an event
+      responses:
+        '200':
+          $ref: '#/components/responses/Event'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/events/{id}/attendees:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      operationId: listEventAttendees
+      tags: [Events]
+      summary: Attendees of an event, newest first
+      parameters:
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: A page of attendees.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttendeeList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/events/{id}/template:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      operationId: getEventTemplate
+      tags: [Events]
+      summary: The template of an active event with what the embedded builder needs
+      description: '`404` when the event has no template.'
+      responses:
+        '200':
+          description: The template, a builder token and the other active events that use the same template.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventTemplate'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/ServiceUnavailable'
+    put:
+      operationId: attachEventTemplate
+      tags: [Events]
+      summary: Use one of the account's reusable templates for an active event
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventTemplateInput'
+      responses:
+        '200':
+          $ref: '#/components/responses/Event'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    post:
+      operationId: uploadEventTemplate
+      tags: [Events]
+      summary: Upload PDFs as a new reusable template and use it for an active event
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TemplateUpload'
+      responses:
+        '201':
+          $ref: '#/components/responses/Event'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '502':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/templates:
+    get:
+      operationId: listTemplates
+      tags: [Templates]
+      summary: Reusable templates, active or archived, newest first
+      parameters:
+        - $ref: '#/components/parameters/Archived'
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: A page of templates.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      operationId: createTemplate
+      tags: [Templates]
+      summary: Upload PDFs as a new reusable template
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TemplateUpload'
+      responses:
+        '201':
+          description: The new template.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Template'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '502':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/templates/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      operationId: getTemplate
+      tags: [Templates]
+      summary: An active template with a token for the embedded builder
+      responses:
+        '200':
+          description: The template and a builder token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/ServiceUnavailable'
+    patch:
+      operationId: updateTemplate
+      tags: [Templates]
+      summary: Store the name and party names after a save in the embedded builder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TemplateInput'
+      responses:
+        '200':
+          description: The updated template.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Template'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /api/templates/{id}/preview:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      operationId: getTemplatePreview
+      tags: [Templates]
+      summary: A token to open the signing form of a template in dry-run mode as one party
+      parameters:
+        - name: role
+          in: query
+          description: Party name. Defaults to the first party of the template.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The template, the chosen party and the preview token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplatePreview'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/templates/{id}/archive:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: archiveTemplate
+      tags: [Templates]
+      summary: Archive a template here and in DocuSeal, and detach it from its events
+      responses:
+        '200':
+          description: The archived template.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Template'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/documents:
+    get:
+      operationId: listDocuments
+      tags: [Documents]
+      summary: Documents of one tab, newest first
+      parameters:
+        - name: tab
+          in: query
+          schema:
+            $ref: '#/components/schemas/DocumentTab'
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: A page of documents with the size of every tab.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      operationId: createDocument
+      tags: [Documents]
+      summary: Send a template to signers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocumentInput'
+      responses:
+        '201':
+          $ref: '#/components/responses/Document'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '502':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/documents/upload:
+    post:
+      operationId: uploadDocument
+      tags: [Documents]
+      summary: Upload PDFs as a draft document
+      description: The draft gets its own template that is not listed among the reusable templates.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/FilesUpload'
+      responses:
+        '201':
+          $ref: '#/components/responses/Document'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '502':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/documents/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      operationId: getDocument
+      tags: [Documents]
+      summary: A document with the token its embed needs
+      responses:
+        '200':
+          description: The document, a builder token while it is a draft and a preview token once it is sent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/documents/{id}/send:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: sendDocument
+      tags: [Documents]
+      summary: Send a draft to its signers
+      description: '`404` when the document is not a draft.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Invitation'
+      responses:
+        '200':
+          $ref: '#/components/responses/Document'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '502':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/documents/{id}/archive:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: archiveDocument
+      tags: [Documents]
+      summary: Archive a document and its submission in DocuSeal
+      responses:
+        '200':
+          $ref: '#/components/responses/Document'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/documents/{id}/download:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      operationId: downloadDocument
+      tags: [Documents]
+      summary: The signed document as a file
+      responses:
+        '200':
+          $ref: '#/components/responses/File'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/documents/{id}/audit-log:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      operationId: downloadDocumentAuditLog
+      tags: [Documents]
+      summary: The audit log of a completed document as a file
+      responses:
+        '200':
+          $ref: '#/components/responses/File'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/public/events/{slug}:
+    parameters:
+      - $ref: '#/components/parameters/Slug'
+    get:
+      operationId: getPublicEvent
+      security: []
+      tags: [Public]
+      summary: The registration page of an event
+      description: >-
+        Includes the registration this browser made earlier, which the server remembers in the session.
+        Archived events are `404`.
+      responses:
+        '200':
+          description: The event as an attendee sees it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicEvent'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/public/events/{slug}/registrations:
+    parameters:
+      - $ref: '#/components/parameters/Slug'
+    post:
+      operationId: registerForEvent
+      security: []
+      tags: [Public]
+      summary: Register for an event and get the signing form
+      description: >-
+        Creates the DocuSeal submission, the attendee and the document, and remembers the registration for this
+        browser. `422` when registration is closed or the email is already registered for the event.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistrationInput'
+      responses:
+        '201':
+          description: The registration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Registration'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '502':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/public/submitters/{slug}:
+    parameters:
+      - $ref: '#/components/parameters/Slug'
+    get:
+      operationId: getPublicSubmitter
+      security: []
+      tags: [Public]
+      summary: A signer, for the signing page and the confirmation page
+      responses:
+        '200':
+          description: The signer with the event it registered for, if any.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicSubmitter'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/public/submitters/{slug}/download:
+    parameters:
+      - $ref: '#/components/parameters/Slug'
+    get:
+      operationId: downloadSignedCopy
+      security: []
+      tags: [Public]
+      summary: The signer's copy of the document as a file
+      responses:
+        '200':
+          $ref: '#/components/responses/File'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/webhooks/docuseal:
+    post:
+      operationId: receiveDocusealWebhook
+      security: []
+      tags: [Webhooks]
+      summary: DocuSeal webhook
+      description: |
+        Receives `form.viewed`, `form.started`, `form.declined`, `form.completed` and `submission.expired`.
+
+        Each secret that is configured on the server is checked, and a failed check is `401`:
+
+        - `X-Webhook-Secret` equals `DOCUSEAL_WEBHOOK_SECRET`.
+        - `X-Docuseal-Signature` is `<timestamp>.<signature>`, where the signature is the hex HMAC-SHA256 of
+          `<timestamp>.<raw body>` with `DOCUSEAL_WEBHOOK_HMAC_SECRET` and the timestamp is at most 5 minutes
+          away.
+
+        A `form.*` event changes the submitter whose `external_id` and DocuSeal id both match; a time that is
+        already set is kept. `submission.expired` finds the submission through the `external_id` of its
+        submitters and requires the DocuSeal id to match. Anything else is accepted and ignored.
+      parameters:
+        - name: X-Webhook-Secret
+          in: header
+          schema:
+            type: string
+        - name: X-Docuseal-Signature
+          in: header
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookEvent'
+      responses:
+        '200':
+          description: Accepted, whether or not it matched a record.
+        '400':
+          description: The body is not JSON.
+        '401':
+          description: A configured secret did not match.
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: session
+      description: >-
+        Server-side session cookie set by `login`, `loginAsDemo` and `signup`. The cookie name is up to the
+        server; the SPA never reads it.
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    Slug:
+      name: slug
+      in: path
+      required: true
+      schema:
+        type: string
+    Page:
+      name: page
+      in: query
+      description: Page number from 1.
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    Archived:
+      name: archived
+      in: query
+      description: '`true` lists the archived records instead of the active ones.'
+      schema:
+        type: boolean
+        default: false
+  responses:
+    Session:
+      description: The signed-in account.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Session'
+    Event:
+      description: The event.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Event'
+    Document:
+      description: The document.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Document'
+    File:
+      description: 'The file, sent with `Content-Disposition: attachment`.'
+      headers:
+        Content-Disposition:
+          schema:
+            type: string
+      content:
+        application/pdf:
+          schema:
+            type: string
+            format: binary
+    Unauthorized:
+      description: Not signed in.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: The record does not exist or belongs to another account.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ValidationError:
+      description: The input was rejected. `message` is for the user; `errors` lists the messages per field.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ServiceUnavailable:
+      description: DocuSeal could not be reached or rejected the request. `message` is for the user.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+          description: A sentence that can be shown to the user.
+        errors:
+          type: object
+          description: Messages per input field, for `422` responses to form input.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: ok
+    Config:
+      type: object
+      required: [docuseal, hasAccounts, demoAccounts, demoEventSlug]
+      properties:
+        docuseal:
+          $ref: '#/components/schemas/DocusealConfig'
+        hasAccounts:
+          type: boolean
+          description: False until the first account is created; the SPA then sends visitors to sign up.
+        demoAccounts:
+          type: array
+          description: The demo accounts that exist, for the one-click sign-in buttons.
+          items:
+            $ref: '#/components/schemas/DemoAccount'
+        demoEventSlug:
+          type: [string, 'null']
+          description: >-
+            Slug of the nearest upcoming event of a demo account that is open for registration, for the "try
+            signing a document" link.
+    DocusealConfig:
+      type: object
+      required: [configured, embedHost, formUrl, templateFormUrl]
+      properties:
+        configured:
+          type: boolean
+          description: False when the API key or the user email is missing on the server.
+        embedHost:
+          type: string
+          description: Host the embedded builder and form are loaded from (the `host` option of the components).
+          examples: [cdn.docuseal.com]
+        formUrl:
+          type: string
+          format: uri
+          description: 'Base of a signing form URL: append `/` and a signer''s `signingSlug`.'
+          examples: ['https://docuseal.com/s']
+        templateFormUrl:
+          type: string
+          format: uri
+          description: 'Base of a template form URL: append `/` and a template''s `slug`.'
+          examples: ['https://docuseal.com/d']
+    DemoAccount:
+      type: object
+      required: [name, email]
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+    Account:
+      type: object
+      required: [id, name, email]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+    Session:
+      type: object
+      required: [account]
+      properties:
+        account:
+          $ref: '#/components/schemas/Account'
+    CurrentSession:
+      type: object
+      required: [account]
+      properties:
+        account:
+          oneOf:
+            - $ref: '#/components/schemas/Account'
+            - type: 'null'
+    LoginInput:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+    DemoLoginInput:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+    SignupInput:
+      type: object
+      required: [name, email, password]
+      properties:
+        name:
+          type: string
+          description: Organization name.
+        email:
+          type: string
+          format: email
+          description: Unique, compared without case.
+        password:
+          type: string
+          minLength: 6
+    EventKind:
+      type: string
+      enum: [meeting, conference, sport]
+    Status:
+      type: string
+      description: |
+        Signing status.
+
+        - A signer is `completed`, else `declined`, else `started`, else `opened`, else `awaiting`.
+        - A sent document is `expired` when it has an expiry time and is not completed; otherwise the least
+          advanced status of its signers in the order `declined`, `awaiting`, `opened`, `started`,
+          `completed`.
+        - A document that is not sent yet is `draft`.
+      enum: [draft, awaiting, opened, started, completed, declined, expired]
+    TemplateSummary:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+    EventSummary:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+    Event:
+      type: object
+      required:
+        - id
+        - slug
+        - name
+        - kind
+        - startsOn
+        - description
+        - registrationOpen
+        - template
+        - attendeesCount
+        - signedCount
+        - archivedAt
+        - createdAt
+      properties:
+        id:
+          type: integer
+        slug:
+          type: string
+          description: Random public identifier used in the registration link.
+        name:
+          type: string
+        kind:
+          $ref: '#/components/schemas/EventKind'
+        startsOn:
+          type: string
+          format: date
+        description:
+          type: [string, 'null']
+        registrationOpen:
+          type: boolean
+          description: True when the event has a template, is not archived and its date is today or later.
+        template:
+          oneOf:
+            - $ref: '#/components/schemas/TemplateSummary'
+            - type: 'null'
+        attendeesCount:
+          type: integer
+        signedCount:
+          type: integer
+          description: Attendees who completed signing.
+        archivedAt:
+          type: [string, 'null']
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+    EventInput:
+      type: object
+      required: [name, kind, startsOn]
+      properties:
+        name:
+          type: string
+        kind:
+          $ref: '#/components/schemas/EventKind'
+        startsOn:
+          type: string
+          format: date
+          description: Cannot be in the past.
+        description:
+          type: [string, 'null']
+    EventUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        kind:
+          $ref: '#/components/schemas/EventKind'
+        startsOn:
+          type: string
+          format: date
+          description: Cannot be changed to a date in the past.
+        description:
+          type: [string, 'null']
+    EventList:
+      type: object
+      required: [data, page, hasNextPage, counts]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+        page:
+          type: integer
+        hasNextPage:
+          type: boolean
+        counts:
+          $ref: '#/components/schemas/ArchiveCounts'
+    ArchiveCounts:
+      type: object
+      required: [active, archived]
+      properties:
+        active:
+          type: integer
+        archived:
+          type: integer
+    Attendee:
+      type: object
+      required: [id, name, email, status, signedAt, signingSlug, documentId, documentArchived, createdAt]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        status:
+          description: Status of the attendee's document.
+          allOf:
+            - $ref: '#/components/schemas/Status'
+        signedAt:
+          type: [string, 'null']
+          format: date-time
+        signingSlug:
+          type: string
+          description: Identifies the attendee's signing page, for the "Copy link" action.
+        documentId:
+          type: [integer, 'null']
+          description: The attendee's document, for "View" and "Download".
+        documentArchived:
+          type: boolean
+          description: Whether the organizer archived the attendee's document.
+        createdAt:
+          type: string
+          format: date-time
+    AttendeeList:
+      type: object
+      required: [data, page, hasNextPage]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Attendee'
+        page:
+          type: integer
+        hasNextPage:
+          type: boolean
+    EventTemplate:
+      type: object
+      required: [template, builderToken, otherEvents]
+      properties:
+        template:
+          $ref: '#/components/schemas/Template'
+        builderToken:
+          $ref: '#/components/schemas/BuilderToken'
+        otherEvents:
+          type: array
+          description: Other active events that use the same template and see the same field changes.
+          items:
+            $ref: '#/components/schemas/EventSummary'
+    EventTemplateInput:
+      type: object
+      required: [templateId]
+      properties:
+        templateId:
+          type: integer
+          description: An active reusable template of the account.
+    BuilderToken:
+      type: string
+      description: >-
+        JWT (HS256, signed with the DocuSeal API key, valid 5 hours) for the embedded builder:
+        `{ user_email, integration_email, template_id, exp }`.
+    Template:
+      type: object
+      required: [id, name, slug, roles, reusable, archivedAt, createdAt]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        slug:
+          type: string
+          description: DocuSeal slug of the template.
+        roles:
+          type: array
+          description: Party names, in signing order.
+          items:
+            type: string
+        reusable:
+          type: boolean
+          description: False for the template behind a one-off uploaded document.
+        archivedAt:
+          type: [string, 'null']
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+    TemplateDetail:
+      allOf:
+        - $ref: '#/components/schemas/Template'
+        - type: object
+          required: [builderToken]
+          properties:
+            builderToken:
+              $ref: '#/components/schemas/BuilderToken'
+    TemplateInput:
+      type: object
+      required: [name, roles]
+      properties:
+        name:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+    TemplateList:
+      type: object
+      required: [data, page, hasNextPage, counts]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Template'
+        page:
+          type: integer
+        hasNextPage:
+          type: boolean
+        counts:
+          $ref: '#/components/schemas/ArchiveCounts'
+    TemplatePreview:
+      type: object
+      required: [template, role, token]
+      properties:
+        template:
+          $ref: '#/components/schemas/Template'
+        role:
+          type: string
+          description: The party the form is opened as.
+        token:
+          type: string
+          description: >-
+            JWT (HS256, signed with the DocuSeal API key, valid 5 hours) for the embedded form:
+            `{ slug: template slug, role, dry_run: true, exp }`.
+    FilesUpload:
+      type: object
+      required: [files]
+      properties:
+        files:
+          type: array
+          description: One to ten PDFs (`application/pdf`), each up to 50 MB.
+          minItems: 1
+          maxItems: 10
+          items:
+            type: string
+            format: binary
+    TemplateUpload:
+      type: object
+      required: [files]
+      properties:
+        files:
+          type: array
+          description: One to ten PDFs (`application/pdf`), each up to 50 MB.
+          minItems: 1
+          maxItems: 10
+          items:
+            type: string
+            format: binary
+        name:
+          type: string
+          description: Template name. Defaults to the first file name without its extension.
+    DocumentTab:
+      type: string
+      description: >-
+        `all`: not archived. `registrations`: created by event registrations. `one-off`: sent by the organizer
+        without an event. `archived`: archived.
+      enum: [all, registrations, one-off, archived]
+      default: all
+    Signer:
+      type: object
+      required: [name, email, role, status, signingSlug, completedAt]
+      properties:
+        name:
+          type: string
+        email:
+          type: [string, 'null']
+          format: email
+        role:
+          type: [string, 'null']
+          description: The party of the template this signer fills in.
+        status:
+          $ref: '#/components/schemas/Status'
+        signingSlug:
+          type: string
+          description: Identifies the signer's signing page, for the "Copy link" action.
+        completedAt:
+          type: [string, 'null']
+          format: date-time
+    Document:
+      type: object
+      required: [id, status, template, event, signers, completedAt, archivedAt, createdAt]
+      properties:
+        id:
+          type: integer
+        status:
+          $ref: '#/components/schemas/Status'
+        template:
+          $ref: '#/components/schemas/Template'
+        event:
+          description: The event whose registration created the document; null for a one-off document.
+          oneOf:
+            - $ref: '#/components/schemas/EventSummary'
+            - type: 'null'
+        signers:
+          type: array
+          description: Empty while the document is a draft.
+          items:
+            $ref: '#/components/schemas/Signer'
+        completedAt:
+          type: [string, 'null']
+          format: date-time
+          description: When every signer had completed.
+        archivedAt:
+          type: [string, 'null']
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+    DocumentDetail:
+      allOf:
+        - $ref: '#/components/schemas/Document'
+        - type: object
+          required: [builderToken, previewToken]
+          properties:
+            builderToken:
+              description: Present while the document is a draft.
+              oneOf:
+                - $ref: '#/components/schemas/BuilderToken'
+                - type: 'null'
+            previewToken:
+              type: [string, 'null']
+              description: >-
+                Present once the document is sent. JWT (HS256, signed with the DocuSeal API key, valid 5
+                hours) to show the first signer's form in preview mode:
+                `{ slug: signingSlug, preview: true, exp }`.
+    DocumentList:
+      type: object
+      required: [data, page, hasNextPage, counts]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Document'
+        page:
+          type: integer
+        hasNextPage:
+          type: boolean
+        counts:
+          type: object
+          required: [all, registrations, oneOff, archived]
+          properties:
+            all:
+              type: integer
+            registrations:
+              type: integer
+            oneOff:
+              type: integer
+            archived:
+              type: integer
+    SignerInput:
+      type: object
+      required: [name]
+      properties:
+        role:
+          type: [string, 'null']
+          description: The party of the template this signer fills in.
+        name:
+          type: string
+          description: Full name. Required for every signer.
+        email:
+          type: [string, 'null']
+          description: Optional. An empty string is the same as no email.
+    InvitationMessage:
+      type: object
+      properties:
+        subject:
+          type: [string, 'null']
+        body:
+          type: [string, 'null']
+          description: 'May contain `{{submitter.link}}`.'
+    Invitation:
+      type: object
+      required: [signers]
+      properties:
+        signers:
+          type: array
+          description: One per party of the template.
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/SignerInput'
+        sendEmail:
+          type: boolean
+          default: false
+          description: Whether DocuSeal emails the signers.
+        message:
+          oneOf:
+            - $ref: '#/components/schemas/InvitationMessage'
+            - type: 'null'
+    DocumentInput:
+      allOf:
+        - $ref: '#/components/schemas/Invitation'
+        - type: object
+          required: [templateId]
+          properties:
+            templateId:
+              type: integer
+              description: An active template of the account.
+    PublicEvent:
+      type: object
+      required:
+        - slug
+        - name
+        - kind
+        - startsOn
+        - description
+        - organizerName
+        - documentName
+        - registrationOpen
+        - registration
+      properties:
+        slug:
+          type: string
+        name:
+          type: string
+        kind:
+          $ref: '#/components/schemas/EventKind'
+        startsOn:
+          type: string
+          format: date
+        description:
+          type: [string, 'null']
+        organizerName:
+          type: string
+        documentName:
+          type: [string, 'null']
+          description: Name of the document attendees sign; null when the event has none yet.
+        registrationOpen:
+          type: boolean
+        registration:
+          description: The registration made earlier from this browser, if any.
+          oneOf:
+            - $ref: '#/components/schemas/Registration'
+            - type: 'null'
+    RegistrationInput:
+      type: object
+      required: [name, email]
+      properties:
+        name:
+          type: string
+          description: Full name. Prefills the `Full Name` field of the document.
+        email:
+          type: string
+          format: email
+          description: Can register for an event once.
+    Registration:
+      type: object
+      required: [name, signingSlug, completed]
+      properties:
+        name:
+          type: string
+        signingSlug:
+          type: string
+          description: Identifies the attendee's signing page.
+        completed:
+          type: boolean
+          description: Whether the attendee has signed.
+    PublicSubmitter:
+      type: object
+      required: [slug, name, email, status, completedAt, documentName, organizerName, event]
+      properties:
+        slug:
+          type: string
+          description: The `signingSlug`. The signing form URL is the config's `formUrl`, `/` and this slug.
+        name:
+          type: string
+        email:
+          type: [string, 'null']
+          format: email
+        status:
+          $ref: '#/components/schemas/Status'
+        completedAt:
+          type: [string, 'null']
+          format: date-time
+        documentName:
+          type: string
+        organizerName:
+          type: string
+        event:
+          description: The event the signer registered for; null for a one-off document.
+          oneOf:
+            - $ref: '#/components/schemas/PublicEventSummary'
+            - type: 'null'
+    PublicEventSummary:
+      type: object
+      required: [slug, name, kind, startsOn]
+      properties:
+        slug:
+          type: string
+        name:
+          type: string
+        kind:
+          $ref: '#/components/schemas/EventKind'
+        startsOn:
+          type: string
+          format: date
+    WebhookEvent:
+      type: object
+      description: A DocuSeal webhook payload. Only the properties the demo reads are listed.
+      required: [event_type, data]
+      properties:
+        event_type:
+          type: string
+          examples: [form.completed]
+        timestamp:
+          type: string
+          format: date-time
+        data:
+          type: object
+          additionalProperties: true
+          properties:
+            id:
+              type: integer
+              description: DocuSeal id of the submitter (`form.*`) or of the submission (`submission.expired`).
+            external_id:
+              type: [string, 'null']
+            opened_at:
+              type: [string, 'null']
+              format: date-time
+            started_at:
+              type: [string, 'null']
+              format: date-time
+            declined_at:
+              type: [string, 'null']
+              format: date-time
+            completed_at:
+              type: [string, 'null']
+              format: date-time
+            expire_at:
+              type: [string, 'null']
+              format: date-time
+            submitters:
+              type: array
+              items:
+                type: object
+                additionalProperties: true
+                properties:
+                  external_id:
+                    type: [string, 'null']

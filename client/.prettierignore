@@ -1,0 +1,6 @@
+dist
+src/api/schema.d.ts
+package-lock.json
+src/assets
+tsconfig*.json
+.oxlintrc.json

@@ -1,0 +1,88 @@
+:host {
+  --n: 0 0% 0%;
+  --nf: 0 0% 15%;
+  --nc: 0 0% 100%;
+  --b1: 0 0% 100%;
+  --b2: 0 0% 96%;
+  --b3: 0 0% 90%;
+  --bc: 0 0% 4%;
+  --rounded-btn: 0.375rem;
+  --btn-text-case: capitalize;
+}
+
+.form-container {
+  background-color: #ffffff;
+  border: 1px solid #e5e5e5;
+  border-radius: 0.5rem;
+}
+
+.start-form-template-info-container,
+.awaiting-form-template-info-container,
+.submitted-form-template-info-container,
+.expired-form-template-info-container {
+  background-color: #fafafa;
+  border: 1px solid #e5e5e5;
+  border-radius: 0.5rem;
+}
+
+.start-form-company-logo,
+.awaiting-form-company-logo,
+.submitted-form-company-logo,
+.expired-form-company-logo {
+  max-height: 3rem;
+}
+
+.submit-form-button,
+.expand-form-button,
+.start-form-submit-button,
+.completed-form-completed-button,
+.completed-form-download-button,
+.completed-form-send-copy-button,
+.submitted-form-resubmit-button {
+  background-color: #000000;
+  border-color: #000000;
+  color: #ffffff;
+}
+
+.submit-form-button:hover,
+.expand-form-button:hover,
+.start-form-submit-button:hover,
+.completed-form-completed-button:hover,
+.completed-form-download-button:hover,
+.completed-form-send-copy-button:hover,
+.submitted-form-resubmit-button:hover {
+  background-color: #262626;
+  border-color: #262626;
+}
+
+.submitted-form-send-copy-button,
+.type-text-button,
+.upload-image-button,
+.clear-canvas-button,
+.set-current-date-button {
+  background-color: #ffffff;
+  border-color: #0a0a0a;
+  color: #0a0a0a;
+}
+
+.submitted-form-send-copy-button:hover,
+.type-text-button:hover,
+.upload-image-button:hover,
+.clear-canvas-button:hover,
+.set-current-date-button:hover {
+  background-color: #0a0a0a;
+  border-color: #0a0a0a;
+  color: #ffffff;
+}
+
+.steps-progress-current {
+  background-color: #000000;
+}
+
+.field-area-active {
+  border-color: #000000;
+}
+
+.field-area-active-label {
+  background-color: #000000;
+}

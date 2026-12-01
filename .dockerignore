@@ -1,0 +1,11 @@
+/.git/
+/.gitignore
+/.env*
+/node_modules/
+/dist/
+/src/generated/
+/client/node_modules/
+/client/dist/
+/docs/
+/.dockerignore
+/Dockerfile*

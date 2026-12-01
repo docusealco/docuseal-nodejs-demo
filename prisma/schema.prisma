@@ -1,0 +1,160 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum EventKind {
+  meeting
+  conference
+  sport
+}
+
+model Account {
+  id           Int      @id @default(autoincrement())
+  name         String
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  events      Event[]
+  attendees   Attendee[]
+  documents   Document[]
+  templates   Template[]
+  submissions Submission[]
+}
+
+model Event {
+  id          Int       @id @default(autoincrement())
+  accountId   Int
+  templateId  Int?
+  slug        String    @unique @default(nanoid(14))
+  name        String
+  kind        EventKind
+  startsOn    DateTime  @db.Date
+  description String?
+  archivedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  account   Account    @relation(fields: [accountId], references: [id])
+  template  Template?  @relation(fields: [templateId], references: [id])
+  attendees Attendee[]
+
+  @@index([accountId])
+  @@index([templateId])
+}
+
+model Template {
+  id         Int       @id @default(autoincrement())
+  accountId  Int
+  name       String
+  docusealId Int       @unique
+  slug       String    @unique
+  externalId String    @unique
+  reusable   Boolean   @default(true)
+  roles      String[]
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  account     Account      @relation(fields: [accountId], references: [id])
+  events      Event[]
+  documents   Document[]
+  submissions Submission[]
+
+  @@index([accountId])
+}
+
+model Submission {
+  id          Int       @id @default(autoincrement())
+  accountId   Int
+  templateId  Int
+  docusealId  Int       @unique
+  completedAt DateTime?
+  expiredAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  account    Account     @relation(fields: [accountId], references: [id])
+  template   Template    @relation(fields: [templateId], references: [id])
+  submitters Submitter[]
+  document   Document?
+
+  @@index([accountId])
+  @@index([templateId])
+}
+
+model Submitter {
+  id           Int       @id @default(autoincrement())
+  submissionId Int
+  docusealId   Int       @unique
+  slug         String    @unique
+  externalId   String    @unique
+  name         String
+  email        String?
+  role         String?
+  openedAt     DateTime?
+  startedAt    DateTime?
+  declinedAt   DateTime?
+  completedAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  attendee   Attendee?
+
+  @@index([submissionId])
+}
+
+model Attendee {
+  id          Int      @id @default(autoincrement())
+  accountId   Int
+  eventId     Int
+  submitterId Int      @unique
+  name        String
+  email       String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  account   Account   @relation(fields: [accountId], references: [id])
+  event     Event     @relation(fields: [eventId], references: [id])
+  submitter Submitter @relation(fields: [submitterId], references: [id])
+  document  Document?
+
+  @@unique([eventId, email])
+  @@index([accountId])
+}
+
+model Document {
+  id           Int       @id @default(autoincrement())
+  accountId    Int
+  templateId   Int
+  submissionId Int?      @unique
+  attendeeId   Int?      @unique
+  archivedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  account    Account     @relation(fields: [accountId], references: [id])
+  template   Template    @relation(fields: [templateId], references: [id])
+  submission Submission? @relation(fields: [submissionId], references: [id])
+  attendee   Attendee?   @relation(fields: [attendeeId], references: [id])
+
+  @@index([accountId])
+  @@index([templateId])
+}
+
+// The session store table of connect-pg-simple, kept here so Prisma Migrate creates it.
+model Session {
+  sid    String   @id @db.VarChar
+  sess   Json     @db.Json
+  expire DateTime @db.Timestamp(6)
+
+  @@index([expire])
+  @@map("session")
+}

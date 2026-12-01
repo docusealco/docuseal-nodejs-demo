@@ -1,0 +1,6 @@
+dist
+src/generated
+client
+prisma/migrations
+package-lock.json
+openapi.yaml

@@ -1,0 +1,123 @@
+:host {
+  --n: 0 0% 0%;
+  --nf: 0 0% 15%;
+  --nc: 0 0% 100%;
+  --b1: 0 0% 100%;
+  --b2: 0 0% 96%;
+  --b3: 0 0% 90%;
+  --bc: 0 0% 4%;
+  --rounded-btn: 0.375rem;
+  --btn-text-case: none;
+}
+
+.modal-box:has(.modal-field-font-dropdown) {
+  --rounded-btn: 30.4px;
+}
+
+.main-container,
+.title-container {
+  background-color: #ffffff;
+}
+
+.title-container {
+  border-bottom: 1px solid #e5e5e5;
+  margin-left: -0.75rem;
+  margin-bottom: 0.125rem;
+  padding-left: 0.75rem;
+}
+
+@media (min-width: 768px) {
+  .title-container {
+    margin-left: -1rem;
+    padding-left: 1rem;
+  }
+}
+
+.modal-box {
+  border: 1px solid #e5e5e5;
+  border-radius: 0.75rem;
+}
+
+.fields-grid-item,
+.fields-list-item,
+.base-textarea {
+  border-radius: 0.375rem;
+}
+
+.save-button,
+.base-button,
+.modal-save-button {
+  background-color: #000000;
+  border-color: #000000;
+  color: #ffffff;
+}
+
+.save-button:hover,
+.base-button:hover,
+.modal-save-button:hover {
+  background-color: #262626;
+  border-color: #262626;
+}
+
+.add-document-button,
+.add-blank-page-button,
+.my-2 > .btn.w-full {
+  background-color: #ffffff;
+  border: 1px solid #0a0a0a;
+  color: #0a0a0a;
+}
+
+.add-document-button:hover,
+.add-blank-page-button:hover,
+.my-2 > .btn.w-full:hover {
+  background-color: #0a0a0a;
+  border-color: #0a0a0a;
+  color: #ffffff;
+}
+
+.base-input:not(.modal-field-font-dropdown *),
+.base-textarea,
+.modal-box:not(:has(.modal-field-font-dropdown)) select {
+  border-color: #737373;
+}
+
+.base-input:not(.modal-field-font-dropdown *):focus,
+.base-textarea:focus {
+  border-color: #000000;
+  box-shadow: 0 0 0 1px #000000;
+  outline: none;
+}
+
+.modal-box:not(:has(.modal-field-font-dropdown)) select:focus {
+  border-color: #000000;
+  outline: none;
+}
+
+@media (max-width: 767px) {
+  :has(> .title-container) {
+    overflow-y: auto;
+  }
+
+  .title-container {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+}
+
+#custom_button {
+  background-color: #ffffff;
+  border-color: #737373;
+  color: #0a0a0a;
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+#custom_button:hover {
+  background-color: #fafafa;
+  border-color: #737373;
+}
+
+#custom_button span {
+  display: inline;
+}
