@@ -1,4 +1,4 @@
-# E-signature Express Demo App
+# DocuSeal E-signature Node.js Demo App
 
 This is a small multi-tenant app that shows how to embed [DocuSeal](https://www.docuseal.com) document signing into your
 own product. Organizers sign in to their account, create events and attach waivers and agreements. Attendees open
@@ -23,6 +23,10 @@ This is a reference implementation, not a production service. Use it as a starti
 5. An attendee opens the link, enters a name and an email, signs the document and downloads a signed copy.
 6. The event page lists the attendees with their status: awaiting signature, opened or signed. For signed
    attendees the organizer can view the document in the app or download the PDF.
+
+This multi-tenant app uses a single DocuSeal API key and a single DocuSeal user account. Access control between
+tenants is implemented on the application side, while all documents created through the API and the embedded
+builder and signing form are managed by that one DocuSeal account.
 
 ## Getting started
 
@@ -117,16 +121,15 @@ Each secret that is set is verified. Both are optional: webhooks only change rec
 
 ## API
 
-The API is described in [`openapi.yaml`](openapi.yaml) (OpenAPI 3.1). The single-page app talks to it through one
-typed client, `client/src/api/client.ts`, whose types are generated from that file with `npm run generate` in
-`client/`. The script downloads `openapi-typescript` with `npx` together with TypeScript 5, which it still needs,
-while the client itself compiles with TypeScript 7.
+The single-page app talks to the server through one typed client, `client/src/api/client.ts`, built on
+[`openapi-fetch`](https://openapi-ts.dev/openapi-fetch/). The request and response types are in
+`client/src/api/schema.d.ts`; update them together with the server when an endpoint changes.
 
 ## Documentation
 
-- [Embedded form builder](https://www.docuseal.com/docs/embedded/builder)
-- [Embedded signing form](https://www.docuseal.com/docs/embedded/form)
-- [API reference](https://www.docuseal.com/docs/api)
+- [Embedded form builder](https://www.docuseal.com/docs/embedded/builder/react)
+- [Embedded signing form](https://www.docuseal.com/docs/embedded/form/react)
+- [API reference](https://www.docuseal.com/docs/api?lang=typescript)
 - [All documentation](https://www.docuseal.com/docs)
 
 ## License

@@ -9,8 +9,7 @@
 		"lint": "oxlint",
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",
-		"preview": "vite preview",
-		"generate": "npx --yes --package typescript@5.9.3 --package openapi-typescript@7.13.0 openapi-typescript ../openapi.yaml -o src/api/schema.d.ts"
+		"preview": "vite preview"
 	},
 	"dependencies": {
 		"@docuseal/react": "^1.0.76",
