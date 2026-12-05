@@ -50,37 +50,10 @@ npm run build:client     # installs and builds the single-page app in client/
 npm run dev              # http://localhost:3000
 ```
 
-The seed creates three demo accounts, listed on the sign-in page, all with the password `password`:
-`northside@example.com`, `lakeshore@example.com` and `summit@example.com`. Without the seed the first visit opens
-the sign-up page.
-
 The app needs the [webhook](#webhook) to work correctly: without it documents never change their status. On your
 machine that means running a tunnel.
 
-Uploads are PDF files, up to 10 per request and 50 MB each (`src/middleware/upload.ts`). They are kept on disk
-while the request runs, but the DocuSeal API takes them as base64 inside one JSON body, so an upload at these
-limits needs well over a gigabyte of memory; lower the limits for a small server.
-
-The session cookie is the only credential, so `src/middleware/same-origin.ts` rejects requests from other sites
-that change something (`Sec-Fetch-Site`, or `Origin` in browsers without it). The Content Security Policy in
-`src/app.ts` lists what the embedded DocuSeal builder and signing form load.
-
-Other scripts: `npm run build` and `npm start` for a production build (`NODE_ENV=production` also marks the
-session cookie `Secure` behind HTTPS and trusts the proxy in front of the app), `npm run lint`,
-`npm run typecheck` and `npm run format`; `client/` has its own `lint` and `format`.
-
-To work on the single-page app itself, also run `API_URL=http://localhost:3000 npm run dev` in `client/`: the
-Vite dev server proxies `/api` to that address. `API_URL` can also be set in `client/.env.local`.
-
-### Docker
-
-```sh
-docker build -t esignature-express-demo .
-docker run --env-file .env -p 3000:3000 esignature-express-demo                # applies the migrations, then starts
-docker run --env-file .env esignature-express-demo node dist/seed.js           # creates the demo accounts
-```
-
-`DATABASE_URL` must be reachable from inside the container.
+Seeding creates three demo accounts (password `password`).
 
 ## Configuration
 
@@ -93,7 +66,6 @@ docker run --env-file .env esignature-express-demo node dist/seed.js           #
 | `DOCUSEAL_WEBHOOK_HMAC_SECRET` | Optional. Signing secret (`whsec_...`) of the webhook, used to verify the `X-Docuseal-Signature` header       |
 | `SESSION_SECRET`               | Secret that signs the session cookie, at least 32 characters. Generate one with `openssl rand -base64 32`     |
 | `DATABASE_URL`                 | PostgreSQL connection URL                                                                                     |
-| `PORT`                         | Port the server listens on. Default: `3000`                                                                   |
 
 | Environment | `DOCUSEAL_HOST`           | API key                                        |
 | ----------- | ------------------------- | ---------------------------------------------- |
@@ -101,8 +73,7 @@ docker run --env-file .env esignature-express-demo node dist/seed.js           #
 | EU          | `docuseal.eu`             | https://console.docuseal.eu/api                |
 | On-Premises | `docuseal.yourdomain.com` | `https://docuseal.yourdomain.com/settings/api` |
 
-The API URL and the embed script and form URLs are derived from `DOCUSEAL_HOST` (`src/config.ts`). All DocuSeal
-calls and the embed tokens are in `src/lib/docuseal.ts`.
+The API URL and the embed script and form URLs are derived from `DOCUSEAL_HOST` (`src/config.ts`).
 
 ### Webhook
 
@@ -120,12 +91,6 @@ In the DocuSeal console add a webhook for the `form.viewed`, `form.started`, `fo
 
 Each secret that is set is verified. Both are optional: webhooks only change records matched by the random
 `external_id` the app assigns to each submitter, which isn't guessable, but setting a secret is still recommended.
-
-## API
-
-The single-page app talks to the server through one typed client, `client/src/api/client.ts`, built on
-[`openapi-fetch`](https://openapi-ts.dev/openapi-fetch/). The request and response types are in
-`client/src/api/schema.d.ts`; update them together with the server when an endpoint changes.
 
 ## Documentation
 
